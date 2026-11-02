@@ -30,7 +30,7 @@ from p2p_sync import P2PNode
 # （从 _lib 加载，避免启动时全部加载）
 
 class MMDVMUpdater:
-    VERSION = "2.06"
+    VERSION = "2.07"
 
     # GitHub Releases 自动更新配置
     GITHUB_OWNER = "bytsly"
@@ -310,11 +310,24 @@ class MMDVMUpdater:
         # 百分比标签
         self.progress_label = ttk.Label(progress_frame, text="0.00%")
         self.progress_label.pack(anchor="e", padx=5, pady=2)
+
+        # 进度条下方显示版权信息
+        self.copyright_label = ttk.Label(
+            update_frame,
+            text="版权及开发 BH2VLF",
+            anchor="center",
+            foreground="#888888"
+        )
+        self.copyright_label.pack(fill="x", padx=5, pady=(0, 4))
         # 根据 up/user.csv 的存在情况更新按钮状态
         try:
             self.update_up_dependent_buttons()
         except Exception:
             pass
+
+        # 按内容自动调整窗口高度，避免底部版权信息被裁切
+        self.root.update_idletasks()
+        self.root.geometry(f"815x{self.root.winfo_reqheight() + 8}")
     
     def log(self, message):
         """日志方法保持存在，但不显示在界面上"""
@@ -3251,4 +3264,4 @@ if __name__ == "__main__":
     # 显示主窗口
     root.deiconify()
     root.mainloop()
-# 版权所有 国服8601版权所有  开发者 BH2VLF  版本 1.12
+# 版权及开发 BH2VLF
