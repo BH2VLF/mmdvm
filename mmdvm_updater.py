@@ -30,7 +30,7 @@ from p2p_sync import P2PNode
 # （从 _lib 加载，避免启动时全部加载）
 
 class MMDVMUpdater:
-    VERSION = "2.07"
+    VERSION = "2.08"
 
     # GitHub Releases 自动更新配置
     GITHUB_OWNER = "bytsly"

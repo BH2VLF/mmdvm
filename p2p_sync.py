@@ -271,6 +271,9 @@ class P2PNode:
                     continue
                 try:
                     sock = socket.create_connection((ip, port), timeout=8)
+                    # create_connection 的 timeout 会保留在 socket 上，
+                    # 不取消会导致 8 秒后读超时被误判为断线，形成反复重连
+                    sock.settimeout(None)
                 except OSError:
                     continue
                 peer = PeerConnection(self, sock, (ip, port), inbound=False)
