@@ -29,8 +29,87 @@ from p2p_sync import P2PNode
 # pandas、requests、json、shutil、tempfile、subprocess 将在使用时局部导入
 # （从 _lib 加载，避免启动时全部加载）
 
+
+class ToolTip:
+    """鼠标悬停时自动显示对应帮助的轻量提示框。"""
+
+    _delay_ms = 400
+    _wrap_width = 300
+
+    def __init__(self, widget, text):
+        self.widget = widget
+        self.text = text
+        self._tip = None
+        self._after_id = None
+        widget.bind("<Enter>", self._schedule, add="+")
+        widget.bind("<Leave>", self._hide, add="+")
+        widget.bind("<ButtonPress>", self._hide, add="+")
+
+    def _schedule(self, _event=None):
+        self._cancel()
+        self._after_id = self.widget.after(self._delay_ms, self._show)
+
+    def _cancel(self):
+        if self._after_id is not None:
+            try:
+                self.widget.after_cancel(self._after_id)
+            except Exception:
+                pass
+            self._after_id = None
+
+    def _show(self):
+        self._after_id = None
+        if self._tip is not None or not self.text:
+            return
+        try:
+            x = self.widget.winfo_rootx() + 12
+            y = self.widget.winfo_rooty() + self.widget.winfo_height() + 6
+        except Exception:
+            return
+
+        tip = tk.Toplevel(self.widget)
+        tip.wm_overrideredirect(True)
+        try:
+            tip.attributes("-topmost", True)
+        except Exception:
+            pass
+
+        label = tk.Label(
+            tip,
+            text=self.text,
+            justify="left",
+            wraplength=self._wrap_width,
+            background="#ffffe0",
+            foreground="#333333",
+            relief="solid",
+            borderwidth=1,
+            font=("SimHei", 9),
+            padx=6,
+            pady=4,
+        )
+        label.pack()
+        tip.update_idletasks()
+
+        # 防止提示框超出屏幕右侧
+        screen_w = tip.winfo_screenwidth()
+        tip_w = tip.winfo_reqwidth()
+        if x + tip_w > screen_w - 5:
+            x = max(5, screen_w - tip_w - 5)
+        tip.wm_geometry(f"+{x}+{y}")
+        self._tip = tip
+
+    def _hide(self, _event=None):
+        self._cancel()
+        if self._tip is not None:
+            try:
+                self._tip.destroy()
+            except Exception:
+                pass
+            self._tip = None
+
+
 class MMDVMUpdater:
-    VERSION = "2.08"
+    VERSION = "2.09"
 
     # GitHub Releases 自动更新配置
     GITHUB_OWNER = "bytsly"
@@ -122,6 +201,10 @@ class MMDVMUpdater:
             "/usr/local/etc/NXDN.csv"
         ]
 
+    def _add_tip(self, widget, text):
+        """为控件绑定鼠标悬停帮助。"""
+        return ToolTip(widget, text)
+
     def center_window(self, window):
         """将窗口固定在程序窗口中心"""
         # 更新窗口以确保获取正确的尺寸
@@ -165,9 +248,11 @@ class MMDVMUpdater:
         # 扫描控制内容
         self.scan_button = ttk.Button(device_management_frame, text="开始扫描", command=self.start_scan)
         self.scan_button.pack(side="top", padx=10, pady=3, fill="x")
+        self._add_tip(self.scan_button, "扫描局域网内开放 SSH(22) 端口的 MMDVM 盒子，扫描期间按钮变为“停止扫描”。")
         
         self.scan_status = ttk.Label(device_management_frame, text="等待扫描...")
         self.scan_status.pack(side="top", padx=10, pady=1, fill="x")
+        self._add_tip(self.scan_status, "显示当前扫描状态与已发现的设备数量。")
         
         # 发现的设备区域
         devices_subframe = ttk.LabelFrame(device_management_frame, text="发现的设备")
@@ -210,44 +295,38 @@ class MMDVMUpdater:
         )
         login_frame.grid_propagate(False)  # 禁止内容撑开，强制固定尺寸
         
-        ttk.Label(login_frame, text="IP地址:").pack(side="top", anchor="w", padx=5, pady=1)
+        ip_label = ttk.Label(login_frame, text="IP地址:")
+        ip_label.pack(side="top", anchor="w", padx=5, pady=1)
         self.ip_entry = ttk.Entry(login_frame)
         self.ip_entry.pack(side="top", fill="x", padx=5, pady=1)
+        self._add_tip(ip_label, "设备 IP 地址。扫描后单击“发现的设备”中的设备即可自动填入。")
+        self._add_tip(self.ip_entry, "设备 IP 地址。扫描后单击“发现的设备”中的设备即可自动填入。")
         
-        ttk.Label(login_frame, text="用户名:").pack(side="top", anchor="w", padx=5, pady=1)
+        user_label = ttk.Label(login_frame, text="用户名:")
+        user_label.pack(side="top", anchor="w", padx=5, pady=1)
         self.user_entry = ttk.Entry(login_frame)
         self.user_entry.insert(0, "pi-star")
         self.user_entry.pack(side="top", fill="x", padx=5, pady=1)
+        self._add_tip(user_label, "SSH 登录用户名，默认 pi-star。")
+        self._add_tip(self.user_entry, "SSH 登录用户名，默认 pi-star。")
         
-        ttk.Label(login_frame, text="密码:").pack(side="top", anchor="w", padx=5, pady=1)
+        pass_label = ttk.Label(login_frame, text="密码:")
+        pass_label.pack(side="top", anchor="w", padx=5, pady=1)
         self.pass_entry = ttk.Entry(login_frame, show="*")
         self.pass_entry.insert(0, "raspberry")
         self.pass_entry.pack(side="top", fill="x", padx=5, pady=1)
+        self._add_tip(pass_label, "SSH 登录密码，默认 raspberry。")
+        self._add_tip(self.pass_entry, "SSH 登录密码，默认 raspberry。")
         
         self.login_button = ttk.Button(login_frame, text="登录", command=self.login)
         self.login_button.pack(side="top", padx=5, pady=3, fill="x")
+        self._add_tip(self.login_button, "登录盒子并自动识别为国服或 BM，同时把呼号数据库下载到软件目录的 up 目录。")
         
         self.login_status = ttk.Label(login_frame, text="未登录")
         self.login_status.pack(side="top", padx=5, pady=1, fill="x")
+        self._add_tip(self.login_status, "显示当前登录状态。")
         
-        # 使用说明区域
-        instruction_frame = ttk.LabelFrame(self.root, text="使用说明")
-        instruction_frame.pack(fill="x", padx=10, pady=(0, 5))
-
-        instruction_text = ("本软件为MMDVM联系人更新软件。\n"
-                            "1、开始扫描，在发现的设备中单击填入登录信息（双击打开设备网页）\n"
-                            "2、点击登录，自动识别盒子为国服或BM，并把呼号数据库下载到软件目录的 up 目录\n"
-                            "3、（可选）点 编辑user.csv，按呼号查询后把数字联系人的姓名、QTH 改成中文并提交保存；勾选 BI7ANY大屏 则生成大屏中文联系人并配置显示\n"
-                            "4、点 更新盒子，把 up 目录的数据上传到盒子\n"
-                            "5、联系人工具用于生成手台联系人文件，模板放 CSV 目录，结果在 OUT 目录查找")
-        instruction_label = ttk.Label(
-            instruction_frame,
-            text=instruction_text,
-            justify="left",
-            wraplength=800,
-            font=('SimHei', 11, 'bold')
-        )
-        instruction_label.pack(padx=10, pady=10, fill="x")
+        # 使用说明改为各控件鼠标悬停时自动显示（见各处 _add_tip），此处不再固定占用界面。
 
         # 底部：更新框架 - 数据管理区域
         update_frame = ttk.LabelFrame(self.root, text="数据管理")
@@ -260,10 +339,12 @@ class MMDVMUpdater:
         # 编辑 user.csv 按钮（放在更新盒子前面，根据 up/user.csv 是否存在启用）
         self.edit_user_button = ttk.Button(buttons_frame, text="编辑user.csv", command=self.edit_user_csv, state="disabled", width=15)
         self.edit_user_button.pack(side="left", padx=5)
+        self._add_tip(self.edit_user_button, "按呼号查询后，把数字联系人的姓名、QTH 改成中文并提交保存；勾选 BI7ANY大屏 还会生成大屏中文联系人并配置显示。")
 
         # 更新盒子按钮（合并原"国服数据下载④"与"合并服数据下载⑥"，按检测到的服务器类型自动选择）
         self.update_button = ttk.Button(buttons_frame, text="更新盒子", command=self.update_box, state="disabled", width=15)
         self.update_button.pack(side="left", padx=5)
+        self._add_tip(self.update_button, "把 up 目录的数据上传到盒子。")
         # 别名保留，兼容原有代码中对 bm_download_button 的状态更新引用
         self.bm_download_button = self.update_button
         
@@ -272,11 +353,13 @@ class MMDVMUpdater:
         # 联系人转换按钮
         self.contact_convert_button = ttk.Button(buttons_frame, text="联系人工具", command=self.convert_contacts, state="normal", width=15)
         self.contact_convert_button.pack(side="left", padx=5)
+        self._add_tip(self.contact_convert_button, "生成手台联系人文件：模板放 CSV 目录，结果在 OUT 目录查找。")
 
         # BI7ANY 大屏选项：勾选后更新盒子时自动生成 nextionUsers.csv 并配置 MMDVMHost.ini
         self.bi7any_var = tk.BooleanVar(value=False)
         self.bi7any_check = ttk.Checkbutton(buttons_frame, text="BI7ANY大屏", variable=self.bi7any_var)
         self.bi7any_check.pack(side="left", padx=5)
+        self._add_tip(self.bi7any_check, "勾选后，更新盒子时会生成大屏中文联系人（nextionUsers.csv）并配置 MMDVMHost.ini。")
 
         # 呼号数据库下载状态提示（下载中/下载完成/下载失败）
         self.download_status = ttk.Label(buttons_frame, text="", foreground="#666666")
@@ -285,6 +368,7 @@ class MMDVMUpdater:
         # P2P 同步：状态灯 + 状态显示 + 设置入口
         self.p2p_button = ttk.Button(buttons_frame, text="同步设置", command=self.open_p2p_settings, width=10)
         self.p2p_button.pack(side="right", padx=5)
+        self._add_tip(self.p2p_button, "打开 P2P 同步设置。")
         self.p2p_status_label = ttk.Label(buttons_frame, text="P2P: 未启动", foreground="gray")
         self.p2p_status_label.pack(side="right", padx=(2, 5))
         self.p2p_light = tk.Canvas(buttons_frame, width=14, height=14,
@@ -298,6 +382,8 @@ class MMDVMUpdater:
         self.p2p_light.configure(cursor="hand2")
         self.p2p_status_label.bind("<Button-1>", lambda e: self.open_p2p_status())
         self.p2p_light.bind("<Button-1>", lambda e: self.open_p2p_status())
+        self._add_tip(self.p2p_status_label, "P2P 同步状态，点击查看详情的“P2P 同步状态”窗口。")
+        self._add_tip(self.p2p_light, "P2P 同步状态灯，点击查看详情的“P2P 同步状态”窗口。")
         
         # 进度条框架
         progress_frame = ttk.Frame(update_frame)
@@ -307,6 +393,7 @@ class MMDVMUpdater:
         self.progress_var = tk.DoubleVar()
         self.progress_bar = ttk.Progressbar(progress_frame, variable=self.progress_var, maximum=100)
         self.progress_bar.pack(fill="x", expand=True)
+        self._add_tip(self.progress_bar, "显示当前操作（扫描/登录/下载/更新）的进度。")
         
         # 百分比标签
         self.progress_label = ttk.Label(progress_frame, text="0.00%")
@@ -491,6 +578,7 @@ class MMDVMUpdater:
         )
         btn.bind("<Double-1>", lambda e: self.open_device_web(ip))
         btn.pack(fill="x", padx=5, pady=2)
+        self._add_tip(btn, "单击填入登录信息（IP 地址），双击打开设备网页。")
 
     def open_device_web(self, ip):
         """在浏览器中打开设备网页"""
@@ -2145,6 +2233,7 @@ class MMDVMUpdater:
                        relief="groove", borderwidth=1)
         text.pack(fill=tk.BOTH, expand=True)
         text.configure(state="disabled")
+        self._add_tip(text, "显示 P2P 同步运行状态、已连接节点、本地历史与应用统计，窗口每 2 秒自动刷新。")
 
         def render():
             try:
@@ -2172,8 +2261,12 @@ class MMDVMUpdater:
 
         btn_row = ttk.Frame(frm)
         btn_row.pack(fill=tk.X, pady=(8, 0))
-        ttk.Button(btn_row, text="关闭", command=close).pack(side=tk.RIGHT)
-        ttk.Button(btn_row, text="刷新", command=render).pack(side=tk.RIGHT, padx=6)
+        close_btn = ttk.Button(btn_row, text="关闭", command=close)
+        close_btn.pack(side=tk.RIGHT)
+        self._add_tip(close_btn, "关闭 P2P 同步状态窗口（停止自动刷新）。")
+        refresh_btn = ttk.Button(btn_row, text="刷新", command=render)
+        refresh_btn.pack(side=tk.RIGHT, padx=6)
+        self._add_tip(refresh_btn, "立即刷新一次同步状态。")
 
         win.protocol("WM_DELETE_WINDOW", close)
         render()
@@ -2430,32 +2523,37 @@ class MMDVMUpdater:
         cfg = self._p2p_config
 
         enabled_var = tk.BooleanVar(value=bool(cfg.get("enabled", True)))
-        ttk.Checkbutton(frm, text="启用 P2P 联系人同步",
-                        variable=enabled_var).grid(
-            row=0, column=0, columnspan=3, sticky="w", pady=4)
+        enabled_chk = ttk.Checkbutton(frm, text="启用 P2P 联系人同步",
+                        variable=enabled_var)
+        enabled_chk.grid(row=0, column=0, columnspan=3, sticky="w", pady=4)
+        self._add_tip(enabled_chk, "开启后，本机 user.csv 的修改会通过 P2P 与其它节点互相同步。")
 
         ttk.Label(frm, text="本机呼号:").grid(row=1, column=0, sticky="w", pady=4)
         callsign_var = tk.StringVar(value=cfg.get("callsign", ""))
-        ttk.Entry(frm, textvariable=callsign_var, width=20).grid(
-            row=1, column=1, sticky="w", pady=4, padx=(4, 0))
+        callsign_entry = ttk.Entry(frm, textvariable=callsign_var, width=20)
+        callsign_entry.grid(row=1, column=1, sticky="w", pady=4, padx=(4, 0))
+        self._add_tip(callsign_entry, "本机呼号，作为每条修改的修改者标识（例如 BH2VLF），同步时随消息一起广播。")
         ttk.Label(frm, text="(作为修改者标识)", foreground="gray").grid(
             row=1, column=2, sticky="w", padx=4)
 
         listen_var = tk.BooleanVar(value=bool(cfg.get("listen_enabled")))
-        ttk.Checkbutton(frm, text="监听入站连接（源头服务器勾选，需公网IP/端口映射）",
-                        variable=listen_var).grid(
-            row=2, column=0, columnspan=3, sticky="w", pady=4)
+        listen_chk = ttk.Checkbutton(frm, text="监听入站连接（源头服务器勾选，需公网IP/端口映射）",
+                        variable=listen_var)
+        listen_chk.grid(row=2, column=0, columnspan=3, sticky="w", pady=4)
+        self._add_tip(listen_chk, "勾选后本机作为可被其它节点主动连接的源头服务器，需要有公网 IP 并做好端口映射。")
 
         ttk.Label(frm, text="监听端口:").grid(row=3, column=0, sticky="w", pady=4)
         port_var = tk.StringVar(value=str(cfg.get("listen_port", 46001)))
-        ttk.Entry(frm, textvariable=port_var, width=10).grid(
-            row=3, column=1, sticky="w", pady=4, padx=(4, 0))
+        port_entry = ttk.Entry(frm, textvariable=port_var, width=10)
+        port_entry.grid(row=3, column=1, sticky="w", pady=4, padx=(4, 0))
+        self._add_tip(port_entry, "监听入站连接使用的端口，范围 1-65535，默认 46001。")
 
         ttk.Label(frm, text="引导节点:").grid(row=4, column=0, sticky="nw", pady=4)
         bootstrap_var = tk.StringVar(
             value=", ".join(cfg.get("bootstrap") or []))
-        ttk.Entry(frm, textvariable=bootstrap_var, width=34).grid(
-            row=4, column=1, columnspan=2, sticky="ew", pady=4, padx=(4, 0))
+        bootstrap_entry = ttk.Entry(frm, textvariable=bootstrap_var, width=34)
+        bootstrap_entry.grid(row=4, column=1, columnspan=2, sticky="ew", pady=4, padx=(4, 0))
+        self._add_tip(bootstrap_entry, "要连接的中继/节点地址，格式 host:端口，多个用英文逗号分隔（如 127.0.0.1:46001）。")
         ttk.Label(frm, text="格式 host:端口，多个用逗号分隔",
                   foreground="gray").grid(
             row=5, column=1, columnspan=2, sticky="w", padx=(4, 0))
@@ -2488,10 +2586,12 @@ class MMDVMUpdater:
 
         btn_frame = ttk.Frame(frm)
         btn_frame.grid(row=7, column=0, columnspan=3, pady=(10, 0))
-        ttk.Button(btn_frame, text="保存并应用", command=do_save_cfg).pack(
-            side="left", padx=8)
-        ttk.Button(btn_frame, text="关闭", command=dlg.destroy).pack(
-            side="left", padx=8)
+        save_btn = ttk.Button(btn_frame, text="保存并应用", command=do_save_cfg)
+        save_btn.pack(side="left", padx=8)
+        self._add_tip(save_btn, "保存当前配置并按新设置重启 P2P 节点。")
+        close_btn = ttk.Button(btn_frame, text="关闭", command=dlg.destroy)
+        close_btn.pack(side="left", padx=8)
+        self._add_tip(close_btn, "关闭本设置窗口（未保存的修改不会生效）。")
 
     def edit_user_csv(self):
         """打开 user.csv 编辑窗口：输入呼号自动带出姓名/QTH，修改后提交写回文件"""
@@ -2521,6 +2621,7 @@ class MMDVMUpdater:
         search_entry = ttk.Entry(frm, textvariable=search_var, width=20)
         search_entry.grid(row=0, column=1, sticky="w", pady=6, padx=(4, 6))
         search_entry.focus_set()
+        self._add_tip(search_entry, "输入呼号或数字 ID 后回车/点“查询”，查不到精确匹配时会自动按包含匹配查找。")
 
         # 字段：(列名, 显示标签, 是否可编辑)
         field_defs = [
@@ -2539,6 +2640,9 @@ class MMDVMUpdater:
             ent.grid(row=i, column=1, columnspan=2, sticky="ew", pady=3, padx=(4, 0))
             if not editable:
                 ent.config(state="readonly")
+                self._add_tip(ent, f"{label}：只读字段，用于定位记录，不可修改。")
+            else:
+                self._add_tip(ent, f"{label}：可修改，点“提交修改”后写回 up/user.csv。")
             entries[col] = ent
 
         # 同一呼号可能有多条记录，提供切换
@@ -2546,8 +2650,10 @@ class MMDVMUpdater:
         nav_frame.grid(row=8, column=0, columnspan=3, pady=(8, 2))
         prev_btn = ttk.Button(nav_frame, text="上一条", state="disabled")
         prev_btn.pack(side="left", padx=5)
+        self._add_tip(prev_btn, "切换到同一呼号的上一匹配记录。")
         next_btn = ttk.Button(nav_frame, text="下一条", state="disabled")
         next_btn.pack(side="left", padx=5)
+        self._add_tip(next_btn, "切换到同一呼号的下一条匹配记录。")
         nav_label = ttk.Label(nav_frame, text="", foreground="blue")
         nav_label.pack(side="left", padx=8)
 
@@ -2558,6 +2664,7 @@ class MMDVMUpdater:
         )
         apply_all_check.grid(row=9, column=0, columnspan=3, sticky="w", pady=(6, 0))
         apply_all_check.state(["disabled"])
+        self._add_tip(apply_all_check, "勾选后点“提交修改”，会把姓名/QTH 等信息一次性应用到该呼号的全部匹配记录。")
 
         status_var = tk.StringVar()
         status_label = ttk.Label(frm, textvariable=status_var, foreground="green",
@@ -2695,14 +2802,19 @@ class MMDVMUpdater:
         # 查询 / 切换 / 保存 / 关闭
         query_btn = ttk.Button(frm, text="查询", command=do_search)
         query_btn.grid(row=0, column=2, sticky="e", pady=6)
+        self._add_tip(query_btn, "按输入的呼号/ID 查询联系人记录并填入下方表单。")
         prev_btn.config(command=lambda: go(-1))
         next_btn.config(command=lambda: go(1))
         search_entry.bind("<Return>", do_search)
 
         btn_frame = ttk.Frame(frm)
         btn_frame.grid(row=11, column=0, columnspan=3, pady=(8, 0))
-        ttk.Button(btn_frame, text="提交修改", command=do_save).pack(side="left", padx=8)
-        ttk.Button(btn_frame, text="关闭", command=dlg.destroy).pack(side="left", padx=8)
+        submit_btn = ttk.Button(btn_frame, text="提交修改", command=do_save)
+        submit_btn.pack(side="left", padx=8)
+        self._add_tip(submit_btn, "把修改写回 up/user.csv（首次修改会备份为 user.csv.bak），并 P2P 广播到其它节点。")
+        close_btn = ttk.Button(btn_frame, text="关闭", command=dlg.destroy)
+        close_btn.pack(side="left", padx=8)
+        self._add_tip(close_btn, "关闭编辑窗口（未提交的修改不会保存）。")
     
     def create_contact_conversion_dialog(self, display_brands, original_brands):
         """创建联系人转换对话框"""
@@ -2726,6 +2838,7 @@ class MMDVMUpdater:
         source_file_path = os.path.join("up", "user.csv")
         source_file_label = ttk.Label(main_frame, text="up/user.csv", foreground="blue")
         source_file_label.grid(row=0, column=1, sticky="w", pady=5, padx=(10, 0))
+        self._add_tip(source_file_label, "固定使用软件目录下 up/user.csv 作为源联系人文件（登录后自动下载）。")
 
         # 检查文件是否存在，并设置转换按钮状态
         source_file_exists = os.path.exists(source_file_path)
@@ -2737,6 +2850,7 @@ class MMDVMUpdater:
         self.target_brand_var = tk.StringVar()
         self.brand_combo = ttk.Combobox(main_frame, textvariable=self.target_brand_var, values=display_brands, width=38)
         self.brand_combo.grid(row=1, column=1, columnspan=2, sticky="ew", pady=5, padx=(10, 10))
+        self._add_tip(self.brand_combo, "选择目标手台品牌模板，决定生成联系人文件的格式；选择后会自动生成输出文件名。")
         
         # 存储品牌映射关系
         self.brand_mapping = dict(zip(display_brands, original_brands))
@@ -2746,6 +2860,7 @@ class MMDVMUpdater:
         self.output_file_var = tk.StringVar()
         self.output_file_entry = ttk.Entry(main_frame, textvariable=self.output_file_var, width=40)
         self.output_file_entry.grid(row=2, column=1, columnspan=2, sticky="ew", pady=5, padx=(10, 5))
+        self._add_tip(self.output_file_entry, "转换结果的输出路径，选择品牌后自动填入 CSV/OUT 目录，也可手动修改。")
         
         # 中文区复选框
         self.chinese_region_var = tk.BooleanVar(value=False)
@@ -2757,6 +2872,7 @@ class MMDVMUpdater:
             offvalue=False
         )
         chinese_region_checkbox.grid(row=3, column=0, columnspan=3, sticky="w", pady=5)
+        self._add_tip(chinese_region_checkbox, "勾选后只导出呼号以 454、455、46、86 开头的中国区联系人。")
         
         # 翻译开关复选框
         self.translation_var = tk.BooleanVar(value=True)  # 默认启用翻译
@@ -2768,10 +2884,12 @@ class MMDVMUpdater:
             offvalue=False
         )
         translation_checkbox.grid(row=4, column=0, columnspan=2, sticky="w", pady=5)
+        self._add_tip(translation_checkbox, "勾选后把英文国家/城市/省份翻译成中文（默认开启）。")
         
         # 转换按钮 - 根据源文件存在状态设置
         convert_button = ttk.Button(main_frame, text="开始转换", command=self.perform_contact_conversion)
         convert_button.grid(row=4, column=2, sticky="e", pady=5)
+        self._add_tip(convert_button, "按所选品牌模板，把 up/user.csv 转换成适合该手台的联系人文件并保存到输出路径。")
         
         # 如果源文件不存在，禁用转换按钮
         if not source_file_exists:
@@ -2824,6 +2942,7 @@ class MMDVMUpdater:
 
         self.bm_download_local_button = ttk.Button(bm_frame, text="下载合并数据", command=on_bm_download_clicked)
         self.bm_download_local_button.pack(side="left")
+        self._add_tip(self.bm_download_local_button, "从服务器下载最新合并联系人数据，保存到 up/user.csv（支持断点续传）。")
     
 
 
