@@ -112,7 +112,7 @@ class MMDVMUpdater:
     VERSION = "2.09"
 
     # GitHub Releases 自动更新配置
-    GITHUB_OWNER = "bytsly"
+    GITHUB_OWNER = "BH2VLF"
     GITHUB_REPO = "mmdvm"
     GITHUB_API_URL = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest"
     # Release 资产中要下载的主程序文件名（每次发版必须用这个文件名）
