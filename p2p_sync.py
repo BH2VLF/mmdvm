@@ -97,6 +97,7 @@ class P2PNode:
         self.peers_lock = threading.Lock()
         self.seen_ids = set()
         self.seen_order = deque(maxlen=MAX_SEEN_IDS)
+        self.seen_lock = threading.RLock()
         self.history = []               # 最近收到的 user_update（用于反熵）
         self.history_lock = threading.Lock()
         self.known_peers = set()        # "host:port" 字符串
@@ -179,14 +180,19 @@ class P2PNode:
 
     # ---------------------------------------------------------------- 去重
     def _mark_seen(self, msg_id):
-        if len(self.seen_order) == self.seen_order.maxlen:
-            old = self.seen_order[0]
-            self.seen_ids.discard(old)
-        self.seen_order.append(msg_id)
-        self.seen_ids.add(msg_id)
+        with self.seen_lock:
+            if len(self.seen_order) == self.seen_order.maxlen:
+                old = self.seen_order[0]
+                self.seen_ids.discard(old)
+            self.seen_order.append(msg_id)
+            self.seen_ids.add(msg_id)
 
     def _is_new(self, msg_id):
-        return msg_id not in self.seen_ids
+        with self.seen_lock:
+            if msg_id in self.seen_ids:
+                return False
+            self._mark_seen(msg_id)
+            return True
 
     # ---------------------------------------------------------------- 启动
     def start(self):
@@ -405,11 +411,16 @@ class P2PNode:
                     msg = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-                self._handle_message(peer, msg)
+                try:
+                    self._handle_message(peer, msg)
+                except (AttributeError, TypeError, ValueError) as ex:
+                    self._log(f"P2P 忽略无效消息: {ex}")
         finally:
             self._remove_peer(peer)
 
     def _handle_message(self, source, msg):
+        if not isinstance(msg, dict):
+            return
         mtype = msg.get("type")
 
         if mtype == "hello":
@@ -449,9 +460,8 @@ class P2PNode:
 
         if mtype == "user_update":
             msg_id = msg.get("msg_id")
-            if not msg_id or not self._is_new(msg_id):
+            if not isinstance(msg_id, str) or not msg_id or not self._is_new(msg_id):
                 return
-            self._mark_seen(msg_id)
             self._append_history(msg)
             # 回调处理合并
             if self.on_user_update:

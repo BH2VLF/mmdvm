@@ -106,12 +106,7 @@ class BrandDatabase:
                         self._add_brand_to_db(brand)
                         brands.append(brand)
                 
-                # 删除数据库中不存在于CSV目录的品牌（临时模板清理）
-                for brand in brands[:]:  # 使用副本进行迭代
-                    if brand not in csv_brands:
-                        self._remove_brand_from_db(brand)
-                        brands.remove(brand)
-                
+                # 保留数据库中的品牌：CSV 文件暂时缺失不应触发破坏性删除。
                 brands = sorted(brands)
             
             # 如果需要翻译，将品牌名称翻译成中文

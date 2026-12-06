@@ -80,6 +80,7 @@ class MMDVMUpdater:
         # P2P 同步节点（后台线程运行）
         self.p2p_node = None
         self._p2p_merge_lock = threading.Lock()
+        self._user_csv_lock = threading.RLock()
         self._p2p_pending = {}       # 待合并队列 radio_id -> msg（防抖批量应用）
         self._p2p_flush_job = None
         self._p2p_config = self._p2p_load_config()
@@ -530,17 +531,16 @@ class MMDVMUpdater:
         
     def ssh_login(self, ip, username, password):
         """SSH登录到设备"""
+        client = paramiko.SSHClient()
+        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         try:
-            # 创建SSH客户端
-            self.ssh = paramiko.SSHClient()
-            self.ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-            
-            # 连接
-            self.ssh.connect(ip, port=22, username=username, password=password, timeout=10)
-            
-            # 登录成功
+            client.connect(ip, port=22, username=username, password=password, timeout=10)
+            self.ssh = client
             self.root.after(0, self.login_success, ip)
         except Exception as e:
+            client.close()
+            if self.ssh is client:
+                self.ssh = None
             self.root.after(0, self.login_failed, str(e))
         
     def login_success(self, ip):
@@ -1879,13 +1879,8 @@ class MMDVMUpdater:
     def execute_ssh_command(self, command, check_output=True):
         """执行SSH命令"""
         stdin, stdout, stderr = self.ssh.exec_command(command)
-        
-        # 等待命令执行完成
+        output, error = self._drain_ssh_command(stdout, stderr)
         exit_status = stdout.channel.recv_exit_status()
-        
-        # 读取输出
-        output = stdout.read().decode()
-        error = stderr.read().decode()
         
         if exit_status != 0 and check_output:
             # 替换错误信息中的域名链接、纯域名和IP地址为"服务器"
@@ -1915,12 +1910,8 @@ class MMDVMUpdater:
         stdin.write(password + "\n")
         stdin.flush()
         
-        # 等待命令执行完成
+        output, error = self._drain_ssh_command(stdout, stderr)
         exit_status = stdout.channel.recv_exit_status()
-        
-        # 读取输出
-        output = stdout.read().decode()
-        error = stderr.read().decode()
         
         if exit_status != 0 and check_output:
             # 替换错误信息中的域名链接为"服务器"
@@ -1930,6 +1921,25 @@ class MMDVMUpdater:
             raise Exception(f"命令执行失败: {modified_command}\n错误信息: {modified_error}")
         
         return output + error
+
+    @staticmethod
+    def _drain_ssh_command(stdout, stderr):
+        """并发排空 SSH 两个输出流，避免远端管道缓冲区填满后死锁。"""
+        output_data, error_data = bytearray(), bytearray()
+        channel = stdout.channel
+        while True:
+            progressed = False
+            while channel.recv_ready():
+                output_data.extend(channel.recv(32768))
+                progressed = True
+            while channel.recv_stderr_ready():
+                error_data.extend(channel.recv_stderr(32768))
+                progressed = True
+            if channel.exit_status_ready() and not channel.recv_ready() and not channel.recv_stderr_ready():
+                break
+            if not progressed:
+                time.sleep(0.01)
+        return output_data.decode(errors="replace"), error_data.decode(errors="replace")
         
     def ask_clear_remote_dirs(self):
         """询问用户是否清空远程的hb1和hb2目录"""
@@ -2275,7 +2285,7 @@ class MMDVMUpdater:
             msg_ts = now
             msg = dict(msg, ts=msg_ts)
 
-        with self._p2p_merge_lock:
+        with self._user_csv_lock, self._p2p_merge_lock:
             # 同一呼号窗口内多条消息只保留时间戳最大的一条
             keep_new = True
             old = self._p2p_pending.get(radio_id)
@@ -2318,7 +2328,7 @@ class MMDVMUpdater:
         if not os.path.exists(csv_path):
             return
 
-        with self._p2p_merge_lock:
+        with self._user_csv_lock, self._p2p_merge_lock:
             row_ts = self._p2p_load_row_ts()
             try:
                 df = pd.read_csv(csv_path, dtype=str, keep_default_na=False,
@@ -2659,7 +2669,8 @@ class MMDVMUpdater:
                 if not state["backed_up"]:
                     shutil.copy2(csv_path, csv_path + ".bak")
                     state["backed_up"] = True
-                self._atomic_write_csv(state["df"], csv_path)
+                with self._user_csv_lock:
+                    self._atomic_write_csv(state["df"], csv_path)
             except Exception as ex:
                 messagebox.showerror("错误", f"保存失败:\n{ex}", parent=dlg)
                 return
